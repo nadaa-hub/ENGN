@@ -241,5 +241,133 @@ addEventListener('resize',()=>{if(bd.classList.contains('on'))fit()});
 addEventListener('keydown',e=>{if(bd.classList.contains('on')&&(e.ctrlKey||e.metaKey)&&e.key==='z'){strokes.pop();draw();e.preventDefault()}});
 }
 </script>
+<style>
+#cfab{position:fixed;inset-inline-start:16px;bottom:80px;z-index:20;width:54px;height:54px;padding:0;border-radius:50%;border:1px solid #6fa8dc;background:#1a1a1d;color:#8fc0ec;font:700 22px/1 system-ui,sans-serif;cursor:pointer;box-shadow:0 6px 24px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center}
+body.drawing #cfab{display:none}
+#calc{position:fixed;inset:auto 0 0 0;z-index:40;display:none;justify-content:center;pointer-events:none}
+#calc.on{display:flex}
+#calc .cbox{pointer-events:auto;width:100%;max-width:440px;background:#17171b;border:1px solid #2c2c33;border-bottom:0;border-radius:22px 22px 0 0;padding:12px 12px calc(12px + env(safe-area-inset-bottom));box-shadow:0 -12px 40px rgba(0,0,0,.6);direction:ltr;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;user-select:none;-webkit-user-select:none}
+#calc .ctop{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+#calc .grab{flex:1;height:5px;border-radius:3px;background:#34343c;max-width:44px;margin:0 auto}
+#calc .cx{background:none;border:0;color:#8b8b95;font-size:20px;cursor:pointer;padding:2px 8px}
+#calc .mode{font:600 11px system-ui;letter-spacing:.06em;color:#8fc0ec;border:1px solid #2f4a63;border-radius:8px;padding:4px 8px;background:#152230;cursor:pointer}
+#calc .scr{background:#0f0f12;border:1px solid #26262d;border-radius:14px;padding:10px 14px 12px;margin-bottom:10px;min-height:92px;display:flex;flex-direction:column;justify-content:flex-end}
+#calc .hist{font-size:12px;color:#6c6c76;text-align:right;max-height:36px;overflow:auto;white-space:nowrap}
+#calc .hist span{cursor:pointer;margin-left:10px}
+#calc .expr{font:500 22px/1.3 ui-monospace,"SF Mono",Menlo,monospace;color:#e6e6ea;text-align:right;word-break:break-all;min-height:29px}
+#calc .expr .cur{display:inline-block;width:2px;height:1.05em;background:#8fc0ec;vertical-align:-3px;animation:cbl 1s steps(1) infinite}
+@keyframes cbl{50%{opacity:0}}
+#calc .res{font:600 30px/1.2 system-ui;color:#8fc0ec;text-align:right;min-height:36px;overflow-x:auto;white-space:nowrap}
+#calc .res.err{color:#e2746f;font-size:16px}
+#calc .res.pre{color:#5d7d99;font-size:22px}
+#calc .keys{display:grid;grid-template-columns:repeat(6,1fr);gap:7px}
+#calc .keys button{height:46px;border-radius:12px;border:0;background:#24242a;color:#e6e6ea;font:500 17px system-ui,sans-serif;cursor:pointer;padding:0;touch-action:manipulation}
+#calc .keys button:active{transform:scale(.95);filter:brightness(1.3)}
+#calc .keys .f{background:#1e2530;color:#9ec7ee;font-size:15px}
+#calc .keys .n{background:#2e2e35;font-size:20px;font-weight:600}
+#calc .keys .o{background:#33291a;color:#f0c46a;font-size:21px}
+#calc .keys .d{background:#3a2323;color:#f09a95}
+#calc .keys .eq{background:#3d6e9e;color:#fff;font-size:22px;grid-column:span 2}
+#calc .keys .s.on{background:#3d6e9e;color:#fff}
+#calc sup{font-size:.65em}
+</style>
+<button id="cfab" aria-label="الحاسبة" title="الحاسبة">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="2.5" width="16" height="19" rx="3"/><rect x="7" y="5.5" width="10" height="4" rx="1"/><path d="M8 13h.01M12 13h.01M16 13h.01M8 17h.01M12 17h.01M16 17h.01"/></svg></button>
+<div id="calc" role="dialog" aria-label="Calculator"><div class="cbox">
+ <div class="ctop"><button class="mode" id="cmode">DEG</button><div class="grab"></div><button class="cx" id="cclose" aria-label="إغلاق">✕</button></div>
+ <div class="scr"><div class="hist" id="chist"></div><div class="expr" id="cexpr"></div><div class="res" id="cres"></div></div>
+ <div class="keys" id="ckeys"></div>
+</div></div>
+<script>
+(()=>{
+const K=[
+ ['2nd','s','2nd'],['sin','f','sin('],['cos','f','cos('],['tan','f','tan('],['π','f','π'],['e','f','e'],
+ ['ln','f','ln('],['log','f','log('],['√','f','√('],['∛','f','∛('],['ⁿ√','f','ⁿ√'],['!','f','!'],
+ ['x²','f','^2'],['x³','f','^3'],['xʸ','f','^'],['(','f','('],[')','f',')'],['%','f','%'],
+ ['7','n','7'],['8','n','8'],['9','n','9'],['⌫','d','DEL'],['AC','d','AC'],['÷','o','÷'],
+ ['4','n','4'],['5','n','5'],['6','n','6'],['|x|','f','abs('],['1/x','f','1/x'],['×','o','×'],
+ ['1','n','1'],['2','n','2'],['3','n','3'],['EXP','f','E'],[',','f',','],['−','o','−'],
+ ['0','n','0'],['.','n','.'],['Ans','f','Ans'],['+','o','+'],['=','eq','=']];
+const ALT={'sin(':['sin⁻¹','asin('],'cos(':['cos⁻¹','acos('],'tan(':['tan⁻¹','atan('],'ln(':['eˣ','e^('],'log(':['10ˣ','10^('],'√(':['x⁻¹','^(−1)'],'∛(':['∜','root(']};
+const $=id=>document.getElementById(id),box=$('calc'),ke=$('ckeys'),ex=$('cexpr'),rs=$('cres'),hi=$('chist'),md=$('cmode');
+let toks=[],deg=true,shift=false,ans=0,done=false,H=[];
+function draw(){ke.innerHTML=K.map((k,i)=>{let [l,c,v]=k;if(shift&&ALT[v])l=ALT[v][0];return `<button class="${c}${c==='s'&&shift?' on':''}" data-i="${i}">${l}</button>`}).join('')}
+function show(){ex.innerHTML=toks.join('').replace(/</g,'&lt;')+'<span class="cur"></span>';
+ if(!toks.length){rs.className='res';rs.textContent='';return}
+ const last=toks[toks.length-1];if(!done&&last==='ⁿ√'){rs.className='res pre';rs.textContent='الدليل ⁿ√ العدد  (مثال: 3ⁿ√27 = 3)';return}if(!done&&last==='root('){rs.className='res pre';rs.textContent='root(العدد , الدليل)';return}
+ try{const v=calc(toks.join(''));rs.className='res'+(done?'':' pre');rs.textContent=(done?'= ':'')+fmt(v)}catch(e){rs.className='res'+(done?' err':' pre');rs.textContent=done?e.message:''}}
+function fmt(v){if(typeof v!=='number'||isNaN(v))throw Error('خطأ رياضي');if(!isFinite(v))return v>0?'∞':'−∞';
+ if(Math.abs(v)<1e-12)v=0;const a=Math.abs(v);if(a!==0&&(a>=1e15||a<1e-9))return v.toExponential(8).replace(/\.?0+e/,'e').replace('e+','×10^').replace('e-','×10^-');
+ return String(parseFloat(v.toPrecision(12)))}
+function press(v){
+ if(v==='2nd'){shift=!shift;draw();return}
+ if(shift&&ALT[v]){v=ALT[v][1];shift=false;draw()}
+ if(v==='AC'){toks=[];done=false;show();return}
+ if(v==='DEL'){if(done){done=false}toks.pop();show();return}
+ if(v==='='){if(!toks.length)return;try{const s=toks.join('');const r=calc(s);fmt(r);ans=r;H.unshift([s,r]);H=H.slice(0,12);hist();done=true;show()}catch(e){done=true;show();done=false}return}
+ if(done){done=false;if(/^[+−×÷^!%,)]|^\^/.test(v)||v==='1/x'||v==='ⁿ√')toks=['Ans'];else toks=[]}
+ if(v==='1/x'){toks=['1/(',...toks,')'];show();return}
+ toks.push(v);show()}
+function hist(){hi.innerHTML=H.slice(0,4).map((h,i)=>[h,i]).reverse().map(([h,i])=>`<span data-h="${i}">${h[0].replace(/</g,'&lt;')} = ${fmt(h[1])}</span>`).join('');hi.scrollLeft=1e9}
+hi.onclick=e=>{const s=e.target.closest('[data-h]');if(!s)return;const h=H[+s.dataset.h];if(!h)return;if(done){toks=[];done=false}toks.push(fmt(h[1]).replace('×10^','E'));show()};
+ke.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;press(K[+b.dataset.i][2])});
+md.onclick=()=>{deg=!deg;md.textContent=deg?'DEG':'RAD';show()};
+// ---- parser ----
+function calc(s){
+ const src=s.replace(/Ans/g,'A');let i=0;
+ const T=[];// tokenize
+ while(i<src.length){const ch=src[i];
+  if(/[0-9.]/.test(ch)){let j=i;while(j<src.length&&/[0-9.]/.test(src[j]))j++;if(src[j]==='E'){j++;if(src[j]==='−'||src[j]==='-'||src[j]==='+')j++;while(j<src.length&&/[0-9]/.test(src[j]))j++}
+   const t=src.slice(i,j).replace('−','-');if((t.match(/\./g)||[]).length>1)throw Error('رقم غير صحيح');T.push({t:'n',v:parseFloat(t)});i=j;continue}
+  if(src.startsWith('ⁿ√',i)){T.push({t:'R'});i+=2;continue}
+  const fn=src.slice(i).match(/^(asin|acos|atan|sin|cos|tan|ln|log|abs|root|√|∛)\(/);
+  if(fn){T.push({t:'f',v:fn[1]});T.push({t:'('});i+=fn[0].length;continue}
+  if(ch==='π'){T.push({t:'n',v:Math.PI});i++;continue}
+  if(ch==='e'){T.push({t:'n',v:Math.E});i++;continue}
+  if(ch==='A'){T.push({t:'n',v:ans});i++;continue}
+  if('+−-×*÷/^(),!%'.includes(ch)){T.push({t:ch==='-'?'−':ch==='*'?'×':ch==='/'?'÷':ch});i++;continue}
+  if(ch===' '){i++;continue}
+  throw Error('رمز غير معروف')}
+ // implicit multiplication
+ const U=[];for(let k=0;k<T.length;k++){const a=U[U.length-1],b=T[k];
+  if(a&&(a.t==='n'||a.t===')'||a.t==='!'||a.t==='%')&&(b.t==='n'||b.t==='('||b.t==='f'))U.push({t:'×'});U.push(b)}
+ let p=0;const pk=()=>U[p],nx=()=>U[p++];
+ const R=x=>deg?x*Math.PI/180:x,D=x=>deg?x*180/Math.PI:x;
+ function fact(n){if(n<0||Math.floor(n)!==n)throw Error('المضروب للأعداد الصحيحة الموجبة فقط');if(n>170)return Infinity;let r=1;for(let k=2;k<=n;k++)r*=k;return r}
+ function trig(f,x){if(f==='tan'&&deg&&Math.abs((x%180+180)%180-90)<1e-9)throw Error('tan غير معرّف هنا');let v=Math[f](R(x));if(Math.abs(v)<1e-13)v=0;return v}
+ function apply(f,a){switch(f){
+  case'sin':case'cos':case'tan':return trig(f,a[0]);
+  case'asin':case'acos':if(a[0]<-1||a[0]>1)throw Error('القيمة لازم بين −1 و 1');return D(Math[f](a[0]));
+  case'atan':return D(Math.atan(a[0]));
+  case'ln':if(a[0]<=0)throw Error('ln للأعداد الموجبة فقط');return Math.log(a[0]);
+  case'log':if(a[0]<=0)throw Error('log للأعداد الموجبة فقط');return Math.log10(a[0]);
+  case'abs':return Math.abs(a[0]);
+  case'√':if(a[0]<0)throw Error('ما فيه جذر تربيعي لعدد سالب');return Math.sqrt(a[0]);
+  case'∛':return Math.cbrt(a[0]);
+  case'root':{if(a.length<2)throw Error('اكتب root(العدد , الدليل)');const x=a[0],n=a[1];if(n===0)throw Error('الدليل ما يكون صفر');
+   if(x<0){if(Math.abs(n%2)===1)return -Math.pow(-x,1/n);throw Error('جذر زوجي لعدد سالب')}return Math.pow(x,1/n)}}}
+ function primary(){const t=nx();if(!t)throw Error('ناقص');
+  if(t.t==='n')return t.v;
+  if(t.t==='('){const v=expr();if(pk()&&pk().t===')')nx();return v}
+  if(t.t==='f'){nx();const a=[expr()];while(pk()&&pk().t===','){nx();a.push(expr())}if(pk()&&pk().t===')')nx();return apply(t.v,a)}
+  if(t.t==='−')return -power();if(t.t==='+')return power();
+  throw Error('صيغة غير صحيحة')}
+ function postfix(){let v=primary();while(pk()&&(pk().t==='!'||pk().t==='%')){const t=nx();v=t.t==='!'?fact(v):v/100}return v}
+ function nroot(x,n){if(n===0)throw Error('الدليل ما يكون صفر');if(x<0){if(Math.abs(n%2)===1)return -Math.pow(-x,1/n);throw Error('جذر زوجي لعدد سالب')}return Math.pow(x,1/n)}
+ function power(){const b=postfix();if(pk()&&pk().t==='R'){nx();return nroot(unary(),b)}if(pk()&&pk().t==='^'){nx();const e=unary();const r=Math.pow(b,e);if(isNaN(r)&&b<0){const q=1/e;if(Math.abs(q-Math.round(q))<1e-9&&Math.round(q)%2)return -Math.pow(-b,e)}return r}return b}
+ function unary(){if(pk()&&pk().t==='−'){nx();return -unary()}if(pk()&&pk().t==='+'){nx();return unary()}return power()}
+ function term(){let v=unary();while(pk()&&(pk().t==='×'||pk().t==='÷')){const o=nx().t,r=unary();if(o==='÷'&&r===0)throw Error('ما ينفع القسمة على صفر');v=o==='×'?v*r:v/r}return v}
+ function expr(){let v=term();while(pk()&&(pk().t==='+'||pk().t==='−')){const o=nx().t,r=term();v=o==='+'?v+r:v-r}return v}
+ const v=expr();if(p<U.length)throw Error('صيغة غير صحيحة');return v}
+window.__calc=calc;
+// open/close
+const cf=$('cfab');function op(v){box.classList.toggle('on',v);cf.style.display=v?'none':''}
+cf.onclick=()=>op(true);$('cclose').onclick=()=>op(false);
+document.addEventListener('keydown',e=>{if(!box.classList.contains('on'))return;if(e.target.closest&&e.target.closest('input,textarea'))return;
+ const m={'*':'×','/':'÷','-':'−','Enter':'=','=':'=','Backspace':'DEL','Escape':'AC','^':'^'};let k=m[e.key]||e.key;
+ if(/^[0-9.+()!%,]$/.test(k)||['×','÷','−','=','DEL','AC','^'].includes(k)){e.preventDefault();press(k)}});
+draw();show();
+})();
+</script>
 </body>
 </html>
